@@ -356,3 +356,217 @@ Notas:
 ## Contacto
 
 - Docente: Pablo Pérez Martínez — paperez@puce.edu.ec
+
+
+
+
+###################################################################################################################################
+
+#PATCH
+
+GithubService ######################
+
+func updateRepository(
+    owner: String,
+    currentName: String,
+    newName: String,
+    description: String
+) async throws -> Repository {
+    
+    let encodedOwner = pathComponent(owner)
+    let encodedCurrentName = pathComponent(currentName)
+ 
+    let response = await AF.request(
+        "\(baseUrl)/repos/\(encodedOwner)/\(encodedCurrentName)",
+        method: .patch,
+        parameters: [
+            "name": newName,
+            "description": description
+        ],
+        encoding: JSONEncoding.default,
+        headers: headers
+    )
+    .validate(statusCode: 200..<300)
+    .serializingDecodable(Repository.self)
+    .response
+ 
+    printResponse(response.data, title: "Respuesta PATCH")
+ 
+    switch response.result {
+    case .success(let repository):
+        return repository
+        
+    case .failure(let error):
+        print(error)
+        throw error
+    }
+}
+
+# DELETE
+
+func deleteRepository(owner: String, name: String) async throws {
+    let encodedOwner = pathComponent(owner)
+    let encodedName = pathComponent(name)
+ 
+    let response = await AF.request(
+        "\(baseUrl)/repos/\(encodedOwner)/\(encodedName)",
+        method: .delete,
+        headers: headers
+    )
+    .validate(statusCode: 200..<300)
+    .serializingData(emptyResponseCodes: [204])
+    .response
+ 
+    printResponse(response.data, title: "Respuesta DELETE")
+ 
+    switch response.result {
+    case .success:
+        return
+        
+    case .failure(let error):
+        print(error)
+        throw error
+    }
+}
+
+
+
+RepoListViewController####################
+
+#Actualizar
+
+func updateRepository(
+    repository: Repository,
+    newName: String,
+    description: String
+) async -> Bool {
+    isLoading = true
+    errorMsg = nil
+    successMsg = nil
+ 
+    do {
+        let updatedRepository = try await githubService.updateRepository(
+            owner: repository.owner.login,
+            currentName: repository.name,
+            newName: newName,
+            description: description
+        )
+ 
+        if let index = repositories.firstIndex(
+            where: { $0.id == repository.id }
+        ) {
+            repositories[index] = updatedRepository
+        }
+ 
+        successMsg = "Repositorio actualizado correctamente."
+        isLoading = false
+        return true
+    } catch {
+        errorMsg = error.localizedDescription
+        isLoading = false
+        return false
+    }
+}
+
+
+#ELIMINAR
+func deleteRepository(_ repository: Repository) async {
+    isLoading = true
+    errorMsg = nil
+    successMsg = nil
+ 
+    do {
+        try await githubService.deleteRepository(
+            owner: repository.owner.login,
+            name: repository.name
+        )
+ 
+        repositories.removeAll {
+            $0.id == repository.id
+        }
+ 
+        successMsg = "Repositorio eliminado correctamente."
+    } catch {
+        errorMsg = error.localizedDescription
+    }
+ 
+    isLoading = false
+}
+
+
+
+
+RepoItem #########################
+
+HStack {
+    Button(action: onEdit) {
+        Label("Editar", systemImage: "pencil")
+    }
+    .buttonStyle(.bordered)
+ 
+    Spacer()
+ 
+    Button(role: .destructive, action: onDelete) {
+        Label("Eliminar", systemImage: "trash")
+    }
+    .buttonStyle(.bordered)
+}
+
+let onEdit: () -> Void
+let onDelete: () -> Void
+
+
+RepoList ###########################
+
+@State private var repositoryToEdit: Repository?
+@State private var repositoryToDelete: Repository?
+
+#EDICION
+.sheet(item: $repositoryToEdit) { repository in
+    RepoEditView(
+        repository: repository,
+        onSave: { newName, description in
+            await viewController.updateRepository(
+                repository: repository,
+                newName: newName,
+                description: description
+            )
+        }
+    )
+}
+
+
+#ELIMINAR
+
+.confirmationDialog(
+    "¿Eliminar repositorio?",
+    isPresented: Binding(
+        get: { repositoryToDelete != nil },
+        set: {
+            if !$0 {
+                repositoryToDelete = nil
+            }
+        }
+    ),
+    titleVisibility: .visible
+) {
+    Button("Eliminar definitivamente", role: .destructive) {
+        guard let repository = repositoryToDelete else {
+            return
+        }
+ 
+        repositoryToDelete = nil
+ 
+        Task {
+            await viewController.deleteRepository(repository)
+        }
+    }
+ 
+    Button("Cancelar", role: .cancel) {
+        repositoryToDelete = nil
+    }
+}
+
+
+
+
